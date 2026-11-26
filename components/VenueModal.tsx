@@ -36,7 +36,7 @@ export function VenueModal({ row, onClose }: { row: Row; onClose: () => void }) 
       <div className="modal" role="dialog" aria-modal="true" aria-label={v.name} onClick={(e) => e.stopPropagation()}>
         <div className="modal-h">
           <div><h2 className="h3" style={{ fontSize: '1.6rem' }}>{v.name}</h2><p className="vsub">{v.address}</p></div>
-          <button className="x" onClick={onClose} aria-label="Close">✕</button>
+          <button className="x" onClick={onClose} aria-label="Close">X</button>
         </div>
         <div className="modal-b">
           <div>

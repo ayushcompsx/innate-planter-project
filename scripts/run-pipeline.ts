@@ -45,7 +45,7 @@ async function main() {
     fs.writeFileSync(path.join(out, `${slug}.before.jpg`), fromDataUrl(cap.frame.imageDataUrl));
     fs.writeFileSync(path.join(out, `${slug}.after.jpg`), fromDataUrl(comp.result.imageDataUrl));
     delivered.push({ name: v.name, address: v.address, postcode: v.postcode, source: cap.frame.source, method: comp.result.method, product: comp.result.productId });
-    console.log(`✔ ${v.name} (${comp.result.method}, ${cap.frame.source})`);
+    console.log(`${v.name} (${comp.result.method}, ${cap.frame.source})`);
   }
 
   const runJson = JSON.stringify({ at: new Date().toISOString(), areas: picked, counts: { candidates: decisions.length, shortlisted: decisions.filter((d) => d.accepted).length, tried: log.length }, delivered, rejected, log }, null, 1);

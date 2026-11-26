@@ -36,7 +36,7 @@ export default function Landing() {
             <figure className="s2"><img src="/products/planter-a-black-round.jpg" alt="Black round planter with foliage" /></figure>
             <figure className="s3"><img src="/products/planter-c-white-tall.jpg" alt="White tall planters beside a shop door" /></figure>
             <span className="sticker o" style={{ left: '4%', bottom: '12%' }}>door = 2.0 m → scale</span>
-            <span className="sticker" style={{ right: '2%', top: '52%', animationDelay: '1s' }}>fidelity ≥ {T.MIN_FIDELITY}/10 ✓</span>
+            <span className="sticker" style={{ right: '2%', top: '52%', animationDelay: '1s' }}>fidelity ≥ {T.MIN_FIDELITY}/10 </span>
           </div>
         </section>
 

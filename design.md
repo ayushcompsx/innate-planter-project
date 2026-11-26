@@ -89,7 +89,7 @@ planter_px   = catalogue_metres × px_per_metre
 
 Planters stand beside the door on the same ground plane, so the same px/m applies to first order (the frontal capture heading keeps depth differences small). The baseline `y` is clamped to the door's base line ±4–6 % of frame height so a mis-placed anchor can't float the product. A product that would be cropped by the frame or collide with the door (0.15 m clearance) is *rejected, not squeezed*. Second opinions for the ruler, if the door is occluded: brick course (75 mm gauge), 600 mm paving slabs; next step is a metric depth model.
 
-⚠️ **Assumption to confirm with the client:** product dimensions in `data/products.json` are estimates from the three photos.
+**Assumption to confirm with the client:** product dimensions in `data/products.json` are estimates from the three photos.
 
 ### Staying faithful to the real products
 Layered, because a prompt alone is not trustworthy:
