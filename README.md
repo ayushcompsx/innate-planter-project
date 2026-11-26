@@ -3,7 +3,7 @@
 Finds independent London venues with bare frontages, captures a real photo of each entrance, places the client's **actual** planters onto it at the right scale, and refuses to ship anything that fails an automated quality bar.
 
 - **Design note** (approach, selection logic, scale, fallbacks, imagery rights, rejection criteria): [`design.md`](design.md)
-- **Live demo:** _add your Vercel URL here after deploying (see "Deploy")_
+- **Live demo:** https://innate-planter-viz.vercel.app/
 - **UI:** `/` overview · `/console` runs the pipeline and shows every accept/reject reason
 
 ## What it does
