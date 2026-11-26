@@ -5,3 +5,7 @@ node_modules
 outputs/cache
 *.tsbuildinfo
 next-env.d.ts
+.DS_Store
+outputs/debug/
+outputs/runs/
+outputs/run.json

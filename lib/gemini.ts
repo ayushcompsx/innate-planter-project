@@ -22,11 +22,11 @@ export async function askJson(prompt: string, images: ImagePart[]): Promise<unkn
 }
 
 /** Image-to-image edit with reference photos. Returns the first image part or throws. */
-export async function editImage(prompt: string, images: ImagePart[]): Promise<Buffer> {
+export async function editImage(prompt: string, images: ImagePart[], aspectRatio?: string): Promise<Buffer> {
   const res = await ai().models.generateContent({
     model: cfg.imageModel(),
     contents: [{ role: 'user', parts: toParts(prompt, images) }],
-    config: { responseModalities: ['IMAGE'], temperature: 0.4 },
+    config: { responseModalities: ['IMAGE'], temperature: 0.4, ...(aspectRatio ? { imageConfig: { aspectRatio } } : {}) },
   });
   for (const p of res.candidates?.[0]?.content?.parts ?? []) {
     if (p.inlineData?.data) return Buffer.from(p.inlineData.data, 'base64');

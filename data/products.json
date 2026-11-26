@@ -1,8 +1,71 @@
 {
   "_note": "ASSUMPTION: dimensions are estimated from the reference photos and must be confirmed against the client's spec sheet. heightM/widthM describe the full silhouette (pot + typical planting) as photographed.",
   "products": [
-    { "id": "planter-a-black-round", "name": "Black powder-coated round planter", "reference": "planter-a-black-round.jpg", "cutout": "planter-a-black-round.png", "widthM": 0.95, "heightM": 1.05, "potHeightM": 0.6, "tone": "dark", "bestFor": ["light_facade", "glazed_shopfront", "brick"], "minFreeWidthM": 1.0 },
-    { "id": "planter-b-corten-stack", "name": "Corten steel stepped planters", "reference": "planter-b-corten-stack.jpg", "cutout": "planter-b-corten-stack.png", "widthM": 1.1, "heightM": 1.9, "potHeightM": 1.0, "tone": "warm", "bestFor": ["dark_facade", "painted_facade", "stone"], "minFreeWidthM": 1.2 },
-    { "id": "planter-c-white-tall", "name": "White tall square planters (pair)", "reference": "planter-c-white-tall.jpg", "cutout": "planter-c-white-tall.png", "widthM": 0.95, "heightM": 1.5, "potHeightM": 0.9, "tone": "light", "bestFor": ["dark_facade", "narrow_pavement"], "minFreeWidthM": 0.9 }
-  ]
+    {
+      "id": "planter-a-black-round",
+      "name": "Black powder-coated round planter",
+      "reference": "planter-a-black-round.jpg",
+      "cutout": "planter-a-black-round.png",
+      "widthM": 0.95,
+      "heightM": 1.05,
+      "potHeightM": 0.6,
+      "tone": "dark",
+      "bestFor": [
+        "light_facade",
+        "glazed_shopfront",
+        "brick"
+      ],
+      "minFreeWidthM": 1.0,
+      "referenceCrop": [
+        0.02,
+        0.36,
+        0.98,
+        1.0
+      ]
+    },
+    {
+      "id": "planter-b-corten-stack",
+      "name": "Corten steel stepped planters",
+      "reference": "planter-b-corten-stack.jpg",
+      "cutout": "planter-b-corten-stack.png",
+      "widthM": 1.1,
+      "heightM": 1.9,
+      "potHeightM": 1.0,
+      "tone": "warm",
+      "bestFor": [
+        "dark_facade",
+        "painted_facade",
+        "stone"
+      ],
+      "minFreeWidthM": 1.2,
+      "referenceCrop": [
+        0.33,
+        0.24,
+        0.95,
+        0.96
+      ]
+    },
+    {
+      "id": "planter-c-white-tall",
+      "name": "White tall square planters (pair)",
+      "reference": "planter-c-white-tall.jpg",
+      "cutout": "planter-c-white-tall.png",
+      "widthM": 0.95,
+      "heightM": 1.5,
+      "potHeightM": 0.9,
+      "tone": "light",
+      "bestFor": [
+        "dark_facade",
+        "narrow_pavement"
+      ],
+      "minFreeWidthM": 0.9,
+      "referenceCrop": [
+        0.47,
+        0.42,
+        0.9,
+        0.84
+      ]
+    }
+  ],
+  "_note2": "referenceCrop = [x0,y0,x1,y1] as fractions of the reference photo: only the planters are shown to the image model and the judge, so scene content in the reference photo (people, windows, buildings) cannot leak into the output."
 }

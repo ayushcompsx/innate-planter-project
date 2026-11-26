@@ -26,3 +26,17 @@ export function fovForDistance(distanceM: number): number {
 }
 
 export const normHeading = (h: number) => ((h % 360) + 360) % 360;
+
+/** Point `distM` metres from `a` along compass bearing `brgDeg`. */
+export function destinationPoint(a: { lat: number; lng: number }, brgDeg: number, distM: number): { lat: number; lng: number } {
+  const d = distM / R, b = rad(brgDeg), lat1 = rad(a.lat), lng1 = rad(a.lng);
+  const lat2 = Math.asin(Math.sin(lat1) * Math.cos(d) + Math.cos(lat1) * Math.sin(d) * Math.cos(b));
+  const lng2 = lng1 + Math.atan2(Math.sin(b) * Math.sin(d) * Math.cos(lat1), Math.cos(d) - Math.sin(lat1) * Math.sin(lat2));
+  return { lat: deg(lat2), lng: ((deg(lng2) + 540) % 360) - 180 };
+}
+
+/** Smallest absolute difference between two compass bearings (0-180). */
+export const bearingGap = (a: number, b: number) => { const d = Math.abs(normHeading(a) - normHeading(b)); return d > 180 ? 360 - d : d; };
+
+/** Horizontal angle (deg, +right) of image column x (0-1) relative to the optical axis, for a pinhole camera with horizontal FOV `fovDeg`. */
+export const headingOffsetDeg = (x: number, fovDeg: number) => deg(Math.atan((2 * Math.min(1, Math.max(0, x)) - 1) * Math.tan(rad(fovDeg) / 2)));

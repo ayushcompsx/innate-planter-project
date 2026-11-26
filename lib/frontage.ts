@@ -42,8 +42,8 @@ export function frontagePrompt(v: Venue): string {
 Our client sells planters. We need to know if this photo is usable to composite planters beside the entrance, and whether the frontage is bare.
 All coordinates are normalised 0-1 of the image (x right, y down). Answer ONLY with JSON:
 {
- "entranceVisible": boolean,            // a real customer entrance door of THIS venue is clearly visible
- "door": {"x":0-1,"y":0-1,"w":0-1,"h":0-1} | null,  // tight box around the main entrance door LEAF (frame to threshold), used as a 2.0 m scale reference
+ "entranceVisible": boolean,            // a real customer entrance door of THIS venue (under its own sign) is clearly visible
+ "door": {"x":0-1,"y":0-1,"w":0-1,"h":0-1} | null,  // tight box around the CUSTOMER ENTRANCE door leaf of THIS venue (frame to threshold), used as a 2.0 m scale reference. It must sit directly beneath this venue's own fascia/sign/awning. Never use a neighbouring shop's door or a separate residential/flat door beside the shopfront (typically a plain, narrow door next to the shop window). For glazed or folding fronts use one glazed door leaf.
  "doorFullyInFrame": boolean,           // door top and base both visible, not cropped
  "obliqueAngleDeg": number,             // how far the facade is from front-on (0 = perfectly frontal)
  "occlusion": 0-1,                      // fraction of the entrance zone blocked by vehicles, scaffolding, bins, people, trees
@@ -56,7 +56,7 @@ All coordinates are normalised 0-1 of the image (x right, y down). Answer ONLY w
  "facadeTone": "dark"|"light"|"brick"|"stone"|"painted"|"other",
  "freeSide": "left"|"right",            // which side of the door has more clear pavement for planters
  "freeAnchor": {"x":0-1,"y":0-1} | null,// where the CENTRE OF THE BASE of the first planter would stand on the pavement, beside the door, on the same ground plane as the door threshold
- "freePavementWidthM": number,          // estimated clear width on that side, in metres, using the door (2.0 m tall) for scale
+ "freePavementWidthM": number,          // estimated clear width on that side, in metres, using the door (2.0 m tall) for scale: the stretch of facade/frontage beside the door where a planter could stand against the wall or in front of plain glazing, not blocked by furniture, bins, bikes, a pillar or another door
  "notes": string
 }
 Be strict and literal. If unsure, choose the conservative value (entranceVisible=false, bareness low).`;
@@ -87,4 +87,24 @@ export function decideFrontage(a: FrontageAssessment): { accepted: boolean; reas
   if (!a.freeAnchor) r.push('no free pavement anchor');
   if (a.freePavementWidthM < T.MIN_FREE_PAVEMENT_M) r.push(`only ${a.freePavementWidthM.toFixed(1)} m clear pavement`);
   return { accepted: r.length === 0, reasons: r };
+}
+
+
+/** Stage 1 of find-then-zoom: where in a WIDE view is this venue's entrance? Output is untrusted, so it is coerced. */
+export function locatePrompt(v: Venue): string {
+  return `This is a wide street-level photo. Find the shopfront of "${v.name}" (${v.address}), a ${v.primaryType ?? 'street-facing'} venue in London. Use any legible signage or awning text to identify the right building. Neighbouring shops, flats and side doors do NOT count.
+Answer ONLY with JSON: {"found": boolean, "x": 0-1, "confidence": 0-1, "notes": string}
+x = horizontal position (0 = left edge, 1 = right edge) of the centre of THIS venue's customer entrance door. found=false if you cannot positively identify the venue's own frontage in this photo (do not guess).`;
+}
+
+export interface Located { found: boolean; x: number; confidence: number }
+export function coerceLocation(raw: unknown): Located {
+  const o = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const x = typeof o.x === 'number' && Number.isFinite(o.x) ? Math.min(1, Math.max(0, o.x)) : 0.5;
+  const confidence = typeof o.confidence === 'number' && Number.isFinite(o.confidence) ? Math.min(1, Math.max(0, o.confidence)) : 0;
+  return { found: o.found === true && confidence >= 0.4, x, confidence };
+}
+
+export async function locateEntrance(img: ImagePart, venue: Venue): Promise<Located> {
+  return coerceLocation(await askJson(locatePrompt(venue), [img]));
 }

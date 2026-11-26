@@ -1,9 +1,11 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import sharp from 'sharp';
 import { T } from './thresholds';
 import { log, warn } from './log';
-import { getPanoMeta, planAttempts, fetchImage } from './streetview';
+import { getPanoCandidates, wideView, zoomViews, fetchImage } from './streetview';
 import { fallbackImages } from './fallback';
-import { assessFrontage, decideFrontage } from './frontage';
+import { assessFrontage, decideFrontage, locateEntrance } from './frontage';
 import { chooseProduct, deterministicAllowed, loadCatalog } from './products';
 import { decideComposite, deterministicComposite, generativeComposite, judgeComposite, measureChange, pasteBack, planPlacement } from './composite';
 import type { CapturedFrame, CompositeAttempt, CompositeResult, FrameAttempt, FrameSource, FrontageAssessment, Venue } from './types';
@@ -40,12 +42,25 @@ export async function captureFrontage(venue: Venue): Promise<CaptureOutcome> {
     }
   };
 
-  const pano = await getPanoMeta(venue);
-  if (!pano.meta) attempts.push({ source: 'streetview', label: 'metadata', accepted: false, reasons: [pano.reason ?? 'no coverage'] });
+  const pano = await getPanoCandidates(venue);
+  if (!pano.metas.length) attempts.push({ source: 'streetview', label: 'metadata', accepted: false, reasons: [pano.reason ?? 'no coverage'] });
   else {
-    for (const a of planAttempts(pano.meta, venue)) {
-      const f = await tryImage('streetview', a.label, () => fetchImage(a.url), '© Google Street View', pano.meta!.date ?? undefined);
-      if (f) return { frame: f, attempts };
+    // Find-then-zoom per vantage point: locate this venue's entrance in a wide view, then aim tighter shots at it.
+    for (const meta of pano.metas) {
+      const wide = wideView(meta, venue);
+      try {
+        const wideImg = await sharp(await fetchImage(wide.url)).rotate().jpeg({ quality: 90 }).toBuffer();
+        const loc = await locateEntrance({ mime: 'image/jpeg', data: wideImg }, venue);
+        log('locate', { venue: venue.name, label: wide.label, found: loc.found, x: loc.x, confidence: loc.confidence });
+        if (!loc.found) { attempts.push({ source: 'streetview', label: wide.label, accepted: false, reasons: ['venue entrance not located in wide view'] }); continue; }
+        for (const z of zoomViews(meta, wide, loc.x)) {
+          const f = await tryImage('streetview', z.label, () => fetchImage(z.url), '© Google Street View', meta.date ?? undefined);
+          if (f) return { frame: f, attempts };
+        }
+      } catch (e) {
+        attempts.push({ source: 'streetview', label: wide.label, accepted: false, reasons: [`error: ${String(e).slice(0, 120)}`] });
+        warn('frame_error', { venue: venue.name, source: 'streetview', label: wide.label, err: String(e) });
+      }
     }
   }
   for (const fb of await fallbackImages(venue)) {
@@ -53,6 +68,17 @@ export async function captureFrontage(venue: Venue): Promise<CaptureOutcome> {
     if (f) return { frame: f, attempts };
   }
   return { frame: null, attempts };
+}
+
+/** Optional: when DEBUG_SAVE_DIR is set, keep every generated composite (passed or failed) so a human can see what the model produced. */
+function saveDebug(venue: Venue, tag: string, files: [string, Buffer][]): void {
+  const dir = process.env.DEBUG_SAVE_DIR;
+  if (!dir) return;
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    const slug = venue.name.toLowerCase().replace(/\W+/g, '-').slice(0, 30);
+    for (const [k, b] of files) fs.writeFileSync(path.join(dir, `${slug}-${tag}-${k}.jpg`), b);
+  } catch { /* debug output must never break a run */ }
 }
 
 export interface CompositeOutcome { result: CompositeResult | null; attempts: CompositeAttempt[]; rejectReason?: string }
@@ -78,6 +104,7 @@ export async function compositeVenue(venue: Venue, frame: { imageDataUrl: string
       const gen = await generativeComposite(scene, product, plan, reasons);
       const m = await measureChange(scene, gen, plan, door);
       const final = await pasteBack(scene, gen, plan);
+      saveDebug(venue, `${product.id}-try${i + 1}`, [['raw', gen], ['final', final]]);
       const scores = await judgeComposite(scene, final, product);
       const verdict = decideComposite(scores, m);
       attempts.push({ method: 'generative', accepted: verdict.accepted, reasons: verdict.reasons });

@@ -63,7 +63,7 @@ export interface CapturedFrame {
 
 export interface CompositeScores {
   fidelity: number; scale: number; perspective: number; grounding: number; lighting: number;
-  blocksEntrance: boolean; artefacts: string[]; summary: string;
+  blocksEntrance: boolean; artefacts: string[]; minor?: string[]; summary: string;
 }
 
 export interface CompositeAttempt {

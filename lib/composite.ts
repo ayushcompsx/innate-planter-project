@@ -1,6 +1,6 @@
 import sharp from 'sharp';
 import { T } from './thresholds';
-import { cutoutPath, referencePath, type Product } from './products';
+import { cutoutPath, referenceImage, type Product } from './products';
 import type { CompositeScores, FrontageAssessment, PlacementPlan } from './types';
 import { askJson, editImage } from './gemini';
 import fs from 'node:fs';
@@ -71,23 +71,84 @@ export async function deterministicComposite(scene: Buffer, p: Product, plan: Pl
     .jpeg({ quality: 90 }).toBuffer();
 }
 
-export function generativePrompt(p: Product, plan: PlacementPlan, W: number, H: number, retryReasons: string[]): string {
-  const cx = ((plan.box.x + plan.box.w / 2) / W) * 100, by = ((plan.box.y + plan.box.h) / H) * 100;
-  const hp = (plan.box.h / H) * 100, wp = (plan.box.w / W) * 100;
-  return `You are editing a real photograph of a shopfront. Image 1 is the shopfront. Image 2 is the client's real product photo: "${p.name}".
-TASK: Place exactly this product (same shape, material, colour, proportions, planting style as Image 2: do not redesign it, do not substitute generic planters) beside the entrance in Image 1.
-PLACEMENT (strict): the centre of the planter's base sits at x=${cx.toFixed(1)}% , y=${by.toFixed(1)}% of the image. The planter is ${hp.toFixed(1)}% of the image height tall and ${wp.toFixed(1)}% of the image width wide. It stands on the pavement on the same ground plane as the door threshold, with perspective matching the pavement and facade.
-REALISM: match the scene's light direction, colour temperature and sharpness; add a soft contact shadow on the pavement and subtle ambient occlusion; the product must not float and must not block the door or any signage.
-PRESERVE: everything else in Image 1 must stay pixel-identical: building, door, windows, signage, people, vehicles, sky, pavement. Do not add text, people, extra plants or other objects. Output the full edited photo at the same framing and aspect ratio as Image 1.${retryReasons.length ? `\nA previous attempt was rejected for: ${retryReasons.join('; ')}. Fix these specifically.` : ''}`;
+/** Nearest aspect ratio the image model can output, so the edited photo keeps the scene's framing (no stretch/crop => no false "drift"). */
+export function nearestAspect(W: number, H: number): string {
+  const opts = ['1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9'];
+  const r = W / H;
+  return opts.reduce((best, o) => { const [a, b] = o.split(':').map(Number); const [c, d] = best.split(':').map(Number); return Math.abs(Math.log(a / b / r)) < Math.abs(Math.log(c / d / r)) ? o : best; });
 }
 
+/**
+ * Guided edit. We do NOT ask the model to decide where the planter goes (it often ignored the position, which our
+ * paste-back step then discarded => "product missing"). Instead the real cut-out is pasted at the planned size and
+ * position first (deterministic, door-scaled), and the model only has to make it photographic.
+ */
+export function generativePrompt(p: Product, retryReasons: string[]): string {
+  return `Image 1 is a photograph of a real shopfront with the client's product "${p.name}" already pasted in as a rough cut-out collage, at the CORRECT position and size. Image 2 is a clean reference photo of that exact product.
+TASK: make Image 1 photorealistic. Keep the product exactly where it is: same position, same size, same proportions. Do NOT move, resize, rotate, mirror or redesign it.
+IMAGE 2 IS A PRODUCT REFERENCE ONLY: copy ONLY the planter and its plants from it. Ignore everything else in Image 2 (background, building, windows, mannequins, signage, pavement, people, lighting, weather). Never copy any person, window, vehicle or background from Image 2 into Image 1; the door, shop window and lighting of Image 1 must stay as they are.
+PRODUCT FIDELITY: it must look like Image 2 (same shape, material, colour, planting). Where the cut-out has torn edges, halos, see-through areas or missing parts (for example stepped modules, flowers, foliage), restore them by copying from Image 2.
+REALISM: match the scene's light direction, colour temperature and sharpness; add a soft contact shadow on the pavement and subtle ambient occlusion; it must stand on the ground, not float.
+BASE: the product stands flat on the pavement. Do NOT add legs, feet, a stand, a plinth or any support that is not in Image 2; keep the base edge crisp, with a thin natural contact shadow directly under it.
+PRESERVE: everything outside the product and its shadow must stay identical to Image 1 (building, door, windows, signage, people, vehicles, sky, pavement). Add no text, people, extra plants or other objects. Output the full photo at the same framing and aspect ratio as Image 1.${retryReasons.length ? `\nA previous attempt was rejected for: ${retryReasons.join('; ')}. Fix these specifically.` : ''}`;
+}
+
+export interface CropPlan { left: number; top: number; width: number; height: number; k: number; plan: PlacementPlan }
+
+/** Pure geometry: crop around the planter region (plus padding), and the plan re-expressed in the enlarged crop's pixels. */
+export function planCrop(plan: PlacementPlan, W: number, H: number): CropPlan {
+  const r = plan.region, pad = T.CROP_PAD_FRAC;
+  const left = Math.max(0, Math.floor(r.x - r.w * pad)), top = Math.max(0, Math.floor(r.y - r.h * pad));
+  const right = Math.min(W, Math.ceil(r.x + r.w * (1 + pad))), bottom = Math.min(H, Math.ceil(r.y + r.h * (1 + pad)));
+  const width = right - left, height = bottom - top;
+  const k = clamp(T.CROP_TARGET_PX / Math.max(width, height), 1, T.CROP_MAX_UPSCALE);
+  const sc = (v: number, o: number) => (v - o) * k;
+  return {
+    left, top, width, height, k,
+    plan: {
+      pxPerMetre: plan.pxPerMetre * k,
+      box: { x: sc(plan.box.x, left), y: sc(plan.box.y, top), w: plan.box.w * k, h: plan.box.h * k },
+      region: { x: sc(r.x, left), y: sc(r.y, top), w: r.w * k, h: r.h * k },
+    },
+  };
+}
+
+/**
+ * Generative edit on an ENLARGED CROP around the planter (the planter is only a few hundred px in the full frame, which
+ * caps the model's detail). Collage -> model -> shrink -> drop back into the full scene. Returns a full-size image so every
+ * downstream check (measureChange / pasteBack / judge) is unchanged.
+ */
 export async function generativeComposite(scene: Buffer, p: Product, plan: PlacementPlan, retryReasons: string[]): Promise<Buffer> {
   const { width: W, height: H } = await sharp(scene).metadata();
-  const ref = fs.readFileSync(referencePath(p));
-  return editImage(generativePrompt(p, plan, W!, H!, retryReasons), [
-    { mime: 'image/jpeg', data: scene },
+  const c = planCrop(plan, W!, H!);
+  const upW = Math.round(c.width * c.k), upH = Math.round(c.height * c.k);
+  const up = await sharp(scene).extract({ left: c.left, top: c.top, width: c.width, height: c.height }).resize(upW, upH, { kernel: 'lanczos3' }).jpeg({ quality: 92 }).toBuffer();
+  const collage = await deterministicComposite(up, p, c.plan);
+  const ref = await referenceImage(p);
+  const genUp = await editImage(generativePrompt(p, retryReasons), [
+    { mime: 'image/jpeg', data: collage },
     { mime: 'image/jpeg', data: ref },
-  ]);
+  ], nearestAspect(upW, upH));
+  const genCrop = await sharp(genUp).resize(c.width, c.height, { fit: 'fill', kernel: 'lanczos3' }).jpeg({ quality: 92 }).toBuffer();
+  const merged = await sharp(scene).composite([{ input: genCrop, left: c.left, top: c.top }]).jpeg({ quality: 92 }).toBuffer();
+  return addContactShadow(merged, plan);
+}
+
+/**
+ * Re-apply a soft contact shadow under the planter AFTER the generative step. The image model tends to weaken or drop it
+ * (the judge's grounding score failed on it for every venue), and a contact shadow is deterministic geometry: a dark,
+ * blurred ellipse hugging the base, mostly on the pavement in front of it. Pure darkening, so it never changes colours.
+ */
+export async function addContactShadow(img: Buffer, plan: PlacementPlan): Promise<Buffer> {
+  const { width: W, height: H } = await sharp(img).metadata();
+  const { box } = plan;
+  const sw = Math.round(box.w * 1.5), sh = Math.round(Math.max(8, box.w * 0.32));
+  const blur = Math.max(1.5, box.w * 0.045);
+  const svg = `<svg width="${sw}" height="${sh}" xmlns="http://www.w3.org/2000/svg"><defs><filter id="b" x="-30%" y="-60%" width="160%" height="220%"><feGaussianBlur stdDeviation="${blur.toFixed(1)}"/></filter></defs><ellipse cx="${sw / 2}" cy="${sh * 0.42}" rx="${sw * 0.4}" ry="${sh * 0.2}" fill="black" fill-opacity="0.55" filter="url(#b)"/></svg>`;
+  const left = Math.round(box.x + box.w / 2 - sw / 2);
+  const top = Math.round(box.y + box.h - sh * 0.45);
+  if (left < 0 || top < 0 || left + sw > W! || top + sh > H!) return img;
+  return sharp(img).composite([{ input: Buffer.from(svg), left, top, blend: 'over' }]).jpeg({ quality: 92 }).toBuffer();
 }
 
 async function rawRGB(buf: Buffer, W: number, H: number): Promise<Buffer> {
@@ -158,6 +219,7 @@ export function coerceScores(raw: unknown): CompositeScores {
     fidelity: sc(o.fidelity), scale: sc(o.scale), perspective: sc(o.perspective), grounding: sc(o.grounding), lighting: sc(o.lighting),
     blocksEntrance: o.blocksEntrance !== false,
     artefacts: Array.isArray(o.artefacts) ? o.artefacts.filter((x): x is string => typeof x === 'string').slice(0, 8) : ['unparseable judge output'],
+    minor: Array.isArray(o.minor) ? o.minor.filter((x): x is string => typeof x === 'string').slice(0, 8) : [],
     summary: typeof o.summary === 'string' ? o.summary.slice(0, 300) : '',
   };
 }
@@ -170,10 +232,10 @@ You are a strict quality gate: this image may be emailed to a business owner. Sc
  perspective: does it sit correctly in the scene's perspective and on the pavement plane?
  grounding: contact shadow / no floating / no cut-out halo?
  lighting: matches scene light, colour temperature, sharpness?
-Also: blocksEntrance (boolean: does it obstruct the door or signage), artefacts (list of problems: duplicated objects, warped building, changed signage text, extra people, fringes, garbled text), summary.
-Reply ONLY JSON: {"fidelity":n,"scale":n,"perspective":n,"grounding":n,"lighting":n,"blocksEntrance":bool,"artefacts":[],"summary":""}`;
+Image 3 is a product reference: judge ONLY the planter, ignore its background. Also: blocksEntrance (boolean: does it obstruct the door or signage), artefacts (ONLY serious defects that would embarrass us if sent: duplicated or extra objects, warped building, changed signage text, extra people, anything copied from Image 3's background such as people, windows or buildings, garbled text; leave it empty otherwise), minor (small imperfections such as shadow strength, slight edge fringing, slight lighting difference; these are already reflected in your scores, do not repeat them in artefacts), summary.
+Reply ONLY JSON: {"fidelity":n,"scale":n,"perspective":n,"grounding":n,"lighting":n,"blocksEntrance":bool,"artefacts":[],"minor":[],"summary":""}`;
   return coerceScores(await askJson(prompt, [
-    { mime: 'image/jpeg', data: scene }, { mime: 'image/jpeg', data: final }, { mime: 'image/jpeg', data: fs.readFileSync(referencePath(p)) },
+    { mime: 'image/jpeg', data: scene }, { mime: 'image/jpeg', data: final }, { mime: 'image/jpeg', data: await referenceImage(p) },
   ]));
 }
 

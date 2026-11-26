@@ -17,6 +17,7 @@ for (const f of ['.env.local', '.env']) {
   }
 }
 
+process.env.DEBUG_SAVE_DIR ??= path.resolve('outputs/debug');
 const areas = process.argv.slice(2).filter((a) => a in LONDON_AREAS);
 const target = cfg.targetVenues(), maxTries = cfg.maxCandidates();
 const out = path.resolve('outputs');
@@ -47,7 +48,10 @@ async function main() {
     console.log(`✔ ${v.name} (${comp.result.method}, ${cap.frame.source})`);
   }
 
-  fs.writeFileSync(path.join(out, 'run.json'), JSON.stringify({ at: new Date().toISOString(), areas: picked, delivered, rejected, log }, null, 1));
+  const runJson = JSON.stringify({ at: new Date().toISOString(), areas: picked, counts: { candidates: decisions.length, shortlisted: decisions.filter((d) => d.accepted).length, tried: log.length }, delivered, rejected, log }, null, 1);
+  fs.writeFileSync(path.join(out, 'run.json'), runJson);
+  fs.mkdirSync(path.join(out, 'runs'), { recursive: true });
+  fs.writeFileSync(path.join(out, 'runs', `run-${new Date().toISOString().replace(/[:.]/g, '-')}.json`), runJson); // keep every run: results must be traceable
   const tally = new Map<string, number>();
   rejected.forEach((r) => r.reasons.forEach((x) => tally.set(bucketReason(x), (tally.get(bucketReason(x)) ?? 0) + 1)));
   const md = [

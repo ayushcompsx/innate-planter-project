@@ -13,8 +13,8 @@ function int(name: string, fallback: number): number {
 export const cfg = {
   mapsKey: () => required('GOOGLE_MAPS_API_KEY'),
   geminiKey: () => required('GEMINI_API_KEY'),
-  visionModel: () => process.env.GEMINI_VISION_MODEL ?? 'gemini-2.5-flash',
+  visionModel: () => process.env.GEMINI_VISION_MODEL ?? 'gemini-3.7-flash',
   imageModel: () => process.env.GEMINI_IMAGE_MODEL ?? 'gemini-3.1-flash-image',
   targetVenues: () => int('TARGET_VENUES', 3),
-  maxCandidates: () => int('MAX_CANDIDATES_TO_TRY', 12),
+  maxCandidates: () => int('MAX_CANDIDATES_TO_TRY', 40),
 };

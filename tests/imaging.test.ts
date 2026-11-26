@@ -63,3 +63,63 @@ test('alpha-quality gate: only the cleanly matted product may use the determinis
   assert.equal(await deterministicAllowed(catalog.find((p) => p.id === 'planter-c-white-tall')!), false);
   assert.ok(chooseProduct(assessment(), catalog));
 });
+
+import { nearestAspect, generativePrompt } from '../lib/composite';
+test('nearestAspect maps scene shapes to supported model ratios', () => {
+  assert.equal(nearestAspect(1024, 1024), '1:1');
+  assert.equal(nearestAspect(1024, 768), '4:3');
+  assert.equal(nearestAspect(1024, 683), '3:2');
+  assert.equal(nearestAspect(1024, 1365), '3:4');
+});
+test('guided prompt forbids moving the product and cites the reference', () => {
+  const pr = generativePrompt({ name: 'Test planter' } as never, ['grounding 3/10']);
+  assert.match(pr, /Do NOT move, resize/);
+  assert.match(pr, /Image 2/);
+  assert.match(pr, /grounding 3\/10/);
+});
+
+test('guided prompt forbids invented legs/stands', () => {
+  assert.match(generativePrompt({ name: 'X' } as never, []), /Do NOT add legs/);
+});
+
+import { planCrop } from '../lib/composite';
+test('planCrop: crop contains the planter box; enlarged plan keeps the same proportions and stays inside the crop', () => {
+  const plan = { pxPerMetre: 170, box: { x: 150, y: 600, w: 160, h: 180 }, region: { x: 110, y: 560, w: 240, h: 260 } };
+  const c = planCrop(plan, 1024, 1024);
+  assert.ok(c.left >= 0 && c.top >= 0 && c.left + c.width <= 1024 && c.top + c.height <= 1024);
+  assert.ok(c.k >= 1 && c.k <= 4);
+  const b = c.plan.box;
+  assert.ok(b.x >= 0 && b.y >= 0 && b.x + b.w <= c.width * c.k + 0.5 && b.y + b.h <= c.height * c.k + 0.5);
+  assert.ok(Math.abs(b.w / b.h - plan.box.w / plan.box.h) < 1e-9);
+  assert.ok(Math.abs(c.plan.pxPerMetre - plan.pxPerMetre * c.k) < 1e-9);
+});
+
+import { referenceImage } from '../lib/products';
+test('reference crops are valid, product-only, and smaller than the full photo', async () => {
+  for (const p of loadCatalog()) {
+    assert.ok(p.referenceCrop, p.id);
+    const full = await sharp(`assets/products/reference/${p.reference}`).metadata();
+    const crop = await sharp(await referenceImage(p)).metadata();
+    assert.ok(crop.width! < full.width! && crop.height! < full.height!, p.id);
+    assert.ok(crop.width! > 200 && crop.height! > 200, p.id);
+  }
+});
+test('prompt tells the model to ignore the reference photo background', () => {
+  assert.match(generativePrompt({ name: 'X' } as never, []), /Never copy any person, window, vehicle or background/);
+});
+
+import { addContactShadow, coerceScores, decideComposite } from '../lib/composite';
+test('contact shadow darkens the pavement under the planter base and leaves far pixels alone', async () => {
+  const img = await sharp({ create: { width: 600, height: 400, channels: 3, background: { r: 180, g: 180, b: 180 } } }).jpeg({ quality: 95 }).toBuffer();
+  const plan = { pxPerMetre: 200, box: { x: 250, y: 100, w: 100, h: 200 }, region: { x: 200, y: 60, w: 200, h: 280 } } as never;
+  const out = await addContactShadow(img, plan);
+  const { data, info } = await sharp(out).raw().toBuffer({ resolveWithObject: true });
+  const px = (x: number, y: number) => data[(y * info.width + x) * info.channels];
+  assert.ok(px(300, 305) < 150, 'under base is darker');
+  assert.ok(Math.abs(px(20, 20) - 180) < 4, 'far pixel unchanged');
+});
+test('judge: minor issues do not appear as artefacts and scale 6 passes when measured scale is fine', () => {
+  const s = coerceScores({ fidelity: 8, scale: 6, perspective: 8, grounding: 7, lighting: 7, blocksEntrance: false, artefacts: [], minor: ['weak shadow'], summary: '' });
+  assert.deepEqual(s.minor, ['weak shadow']);
+  assert.equal(decideComposite(s, { heightRatio: 1, centreOffset: 0, drift: 2, overlapsDoor: false, changedPixels: 5000 }).accepted, true);
+});

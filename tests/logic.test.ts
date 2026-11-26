@@ -117,3 +117,45 @@ test('rate limiter blocks after the limit and recovers after the window', () => 
   assert.equal(allow('ip-b', t0 + 10, 3), true, 'other clients unaffected');
   assert.equal(allow('ip-a', t0 + 11 * 60 * 1000, 3), true, 'window slides');
 });
+
+// ---- multi-vantage Street View selection
+import { destinationPoint, bearingGap, haversineM as hav, bearingDeg as brg } from '../lib/geo';
+import { pickVantagePanos } from '../lib/streetview';
+import type { Venue as V2 } from '../lib/types';
+
+test('destinationPoint moves the requested distance along the bearing', () => {
+  const a = { lat: 51.474, lng: -0.0827 };
+  for (const b of [0, 90, 180, 270, 45]) {
+    const p = destinationPoint(a, b, 22);
+    assert.ok(Math.abs(hav(a, p) - 22) < 0.3);
+    assert.ok(bearingGap(brg(a, p), b) < 0.5);
+  }
+});
+
+test('pickVantagePanos keeps distinct bearings, nearest first, capped at MAX_PANOS', () => {
+  const venue = { lat: 51.474, lng: -0.0827 } as V2;
+  const at = (b: number, d: number, id: string) => ({ panoId: id, date: '2025-04', ...destinationPoint(venue, b, d) });
+  const picked = pickVantagePanos([at(280, 20, 'wall-hugging'), at(285, 24, 'same-side'), at(10, 18, 'north'), at(190, 25, 'south'), at(100, 30, 'east'), at(10, 18, 'north')], venue);
+  assert.deepEqual(picked.map((p) => p.panoId), ['north', 'wall-hugging', 'south']);
+});
+
+// ---- find-then-zoom
+import { headingOffsetDeg } from '../lib/geo';
+import { coerceLocation, locatePrompt } from '../lib/frontage';
+
+test('headingOffsetDeg: centre is 0, edges are +/- half the FOV, symmetric', () => {
+  assert.ok(Math.abs(headingOffsetDeg(0.5, 100)) < 1e-9);
+  assert.ok(Math.abs(headingOffsetDeg(1, 100) - 50) < 1e-6);
+  assert.ok(Math.abs(headingOffsetDeg(0, 100) + 50) < 1e-6);
+  assert.ok(Math.abs(headingOffsetDeg(0.8, 100) + headingOffsetDeg(0.2, 100)) < 1e-9);
+  assert.ok(headingOffsetDeg(0.75, 100) < 25 * 1.9 && headingOffsetDeg(0.75, 100) > 20); // perspective: not linear in x
+});
+
+test('coerceLocation never trusts malformed or low-confidence model output', () => {
+  assert.equal(coerceLocation(null).found, false);
+  assert.equal(coerceLocation({ found: true, x: 0.3, confidence: 0.2 }).found, false);
+  assert.equal(coerceLocation({ found: 'yes', x: 0.3, confidence: 0.9 }).found, false);
+  const ok = coerceLocation({ found: true, x: 1.7, confidence: 0.9 });
+  assert.equal(ok.found, true); assert.equal(ok.x, 1);
+  assert.match(locatePrompt({ name: 'Cafe X', address: '1 High St', primaryType: 'cafe' } as never), /Cafe X/);
+});

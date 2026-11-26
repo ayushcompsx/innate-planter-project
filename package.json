@@ -8,6 +8,8 @@
     "build": "next build",
     "start": "next start",
     "pipeline": "tsx scripts/run-pipeline.ts",
+    "debug": "tsx scripts/debug-frames.ts",
+    "summarise": "tsx scripts/summarise-run.ts",
     "test": "tsx --test tests/*.test.ts",
     "typecheck": "tsc --noEmit"
   },
