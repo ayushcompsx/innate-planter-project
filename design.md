@@ -112,6 +112,8 @@ Two judgement calls, both worth defending:
 
 A failed generative try feeds its reasons into the retry prompt; after `MAX_GENERATIVE_ATTEMPTS` tries it falls back to the deterministic tier (planter A only), else the venue is rejected. Gemini output and the judge both vary run to run (the same kind of scene scored perspective 4 and 7 on different tries), so retries are independent attempts and each must pass the full gate.
 
+**Model choice.** I used Gemini for both the vision judge (`GEMINI_VISION_MODEL`) and the image edit (`GEMINI_IMAGE_MODEL`), so one key and one bill cover the whole pipeline, and because the edit model accepts a product reference image alongside the scene. I did not benchmark other vendors in this prototype; that is a gap, not a finding. The judge runs once per attempt rather than being averaged: each retry also regenerates the image, so it samples the real source of variance (the edit) as well as the judge. Averaging several judge calls per attempt is the first change I would test to cut the noise.
+
 ## 5. Imagery rights: my written position
 *Engineering position, not legal advice; get counsel before launch.*
 
